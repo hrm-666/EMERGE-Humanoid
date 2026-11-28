@@ -32,10 +32,19 @@ class ContextBuilder:
         self.workspace = workspace
         self.memory = MemoryStore(workspace)
         self.skills = SkillsLoader(workspace)
+        self.experience_memory: str | None = None
 
     def build_system_prompt(self, skill_names: list[str] | None = None) -> str:
         """Build the system prompt from identity, bootstrap files, memory, and skills."""
         parts = [self._get_identity()]
+
+        if self.experience_memory:
+            parts.append(
+                "# Cross-task experience\n\n"
+                "These are curated lessons from earlier tasks. Apply them where relevant after "
+                "checking current observations. Historical layouts, coordinates and outcomes "
+                "describe earlier episodes.\n\n" + self.experience_memory
+            )
 
         bootstrap = self._load_bootstrap_files()
         if bootstrap:

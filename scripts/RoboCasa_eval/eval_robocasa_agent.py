@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 from copy import deepcopy
 from datetime import datetime, timezone
+from hashlib import sha256
 import json
 import math
 import os
@@ -25,7 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from Emerge.runtime.protocol import RunRequest
+from Emerge.runtime.protocol import EXPERIENCE_MEMORY_MAX_CHARS, RunRequest
 from Emerge.runtime.storage import atomic_json, atomic_text
 from Emerge.utils.helpers import sync_workspace_templates
 from robot.mujoco_simulation.scene_io import (
@@ -108,6 +109,8 @@ def prepare_episode(args: argparse.Namespace, directory: Path) -> Path:
     evaluation["video_path"] = str(directory / "rollout.mp4") if args.record_video else None
     workspace.mkdir()
     sync_workspace_templates(workspace, silent=True)
+    if memory := getattr(args, "experience_memory_text", None):
+        atomic_text(directory / "experience_memory.md", memory)
     agents = workspace / "AGENTS.md"
     state_rule = (
         USE_POST_ACTION_STATE_SUMMARY if getattr(args, "action_state_summary", False)
@@ -157,6 +160,7 @@ def start_agent(args: argparse.Namespace, directory: Path, workspace: Path,
         message=message, workspace=str(workspace), config=str(args.agent_config),
         session_id=session_id, restrict_to_workspace=True, stream=False,
         object_location_backend=getattr(args, "location_backend", None),
+        experience_memory=getattr(args, "experience_memory_text", None),
         timeout_s=max(.001, deadline-time.monotonic()),
         max_iterations=args.max_agent_iterations,
     )
@@ -341,6 +345,8 @@ class EpisodeSupervisor:
             "attempt_dir": str(directory),
             **action_metrics(workspace / "ACTION.md"),
         }
+        if memory := getattr(args, "experience_memory_text", None):
+            result["experience_memory_sha256"] = sha256(memory.encode("utf-8")).hexdigest()
         atomic_json(directory / "result.json", result)
         return result
 
@@ -374,6 +380,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seed", type=nonnegative_int, default=7)
     parser.add_argument("--driver-config", type=Path, default=REPO_ROOT / "dev/robocasa_driver.json")
     parser.add_argument("--agent-config", type=Path, default=REPO_ROOT / ".emerge/config.json")
+    parser.add_argument("--experience-memory", type=Path,
+                        help="UTF-8 Markdown file of curated cross-task lessons, snapshotted per episode")
     parser.add_argument("--location-backend", choices=("auto", "rgbd", "vggt"),
                         help="Override only the object_location backend")
     parser.add_argument("--controller-python", "--watchdog-python", default=os.environ.get("ROBOCASA_PYTHON", sys.executable))
@@ -400,6 +408,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     args.driver_config = args.driver_config.expanduser().resolve()
     args.agent_config = args.agent_config.expanduser().resolve()
+    args.experience_memory_text = None
+    if args.experience_memory is not None:
+        try:
+            with args.experience_memory.expanduser().open(encoding="utf-8") as stream:
+                memory = stream.read(EXPERIENCE_MEMORY_MAX_CHARS + 1)
+        except (OSError, UnicodeError) as exc:
+            parser.error(f"Cannot read --experience-memory: {exc}")
+        if len(memory) > EXPERIENCE_MEMORY_MAX_CHARS:
+            parser.error(f"--experience-memory must be at most {EXPERIENCE_MEMORY_MAX_CHARS} characters")
+        args.experience_memory_text = memory.strip() or None
     # Validate the existing API config without copying or changing it.
     from Emerge.config.loader import load_config
     try:

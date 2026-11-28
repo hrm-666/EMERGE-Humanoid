@@ -86,6 +86,8 @@ class AgentRuntime:
                     agent.on_event = emit
                     agent.stream_output = request.stream
                     agent.run_id = request.run_id
+                    if request.experience_memory:
+                        agent.context.experience_memory = request.experience_memory
                     emit("run.configured", {"model": agent.model, "workspace": str(workspace),
                                            "context_window_tokens": config.agents.defaults.context_window_tokens})
                     session = agent.sessions.get_or_create(request.session_id)
