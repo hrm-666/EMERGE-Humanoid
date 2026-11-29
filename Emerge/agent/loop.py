@@ -28,6 +28,12 @@ from Emerge.agent.tools.message import MessageTool
 from Emerge.base import ToolRegistry
 from Emerge.agent.tools.scene_graph import SceneGraphQueryTool
 from Emerge.agent.tools.shell import ExecTool
+from Emerge.agent.tools.task_memory import (
+    AddMemoryTool,
+    DeleteMemoryTool,
+    EditMemoryTool,
+    active_memory_session,
+)
 from Emerge.agent.tools.update_plan import UpdatePlanTool
 from Emerge.agent.tools.view_image import ViewImageTool
 from Emerge.bus.events import InboundMessage, OutboundMessage
@@ -194,6 +200,8 @@ class AgentLoop:
             )
         self.tools.register(ViewImageTool(workspace=self.workspace, allowed_dir=allowed_dir))
         self.tools.register(UpdatePlanTool(workspace=self.workspace))
+        for cls in (AddMemoryTool, EditMemoryTool, DeleteMemoryTool):
+            self.tools.register(cls(self.sessions))
         self.tools.register(ExecTool(
             working_dir=str(self.workspace),
             timeout=self.exec_config.timeout,
@@ -247,6 +255,8 @@ class AgentLoop:
     async def _run_agent_loop(
         self,
         initial_messages: list[dict],
+        *,
+        session: Session,
         on_progress: Callable[..., Awaitable[None]] | None = None,
     ) -> tuple[str | None, list[str], list[dict]]:
         """Run the agent iteration loop."""
@@ -317,11 +327,14 @@ class AgentLoop:
                     action_tool = self.tools.get("execute_robot_action")
                     if tool_call.name == "execute_robot_action" and action_tool:
                         action_tool.on_event = self._emit
+                    token = active_memory_session.set(session)
                     try:
                         result = await self.tools.execute(tool_call.name, tool_call.arguments)
                     except asyncio.CancelledError:
                         self._emit("tool.cancelled", {"tool_call_id": tool_call.id, "tool": tool_call.name})
                         raise
+                    finally:
+                        active_memory_session.reset(token)
                     result_text = result.text if isinstance(result, SubagentToolResult) else str(result)
                     failed = result_text.startswith("Error")
                     self._emit("tool.failed" if failed else "tool.completed",
@@ -485,7 +498,7 @@ class AgentLoop:
                 message_tool.set_progress_callback(_system_progress)
             try:
                 final_content, _, all_msgs = await self._run_agent_loop(
-                    messages, on_progress=_system_progress,
+                    messages, session=session, on_progress=_system_progress,
                 )
             finally:
                 if isinstance(message_tool, MessageTool):
@@ -525,7 +538,7 @@ class AgentLoop:
             message_tool.set_progress_callback(progress_callback)
         try:
             final_content, _, all_msgs = await self._run_agent_loop(
-                initial_messages, on_progress=progress_callback,
+                initial_messages, session=session, on_progress=progress_callback,
             )
         except asyncio.CancelledError:
             # Preserve completed tool evidence and close unanswered calls without inventing results.

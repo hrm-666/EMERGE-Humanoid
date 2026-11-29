@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from Emerge.utils.helpers import ensure_dir, safe_filename
+from Emerge.session.task_memory import TASK_MEMORY_KEY, TaskNote, render_task_memory
 
 
 @dataclass
@@ -29,6 +30,10 @@ class Session:
     updated_at: datetime = field(default_factory=datetime.now)
     metadata: dict[str, Any] = field(default_factory=dict)
     last_consolidated: int = 0  # Number of messages already consolidated to files
+
+    @property
+    def task_memory(self) -> list[TaskNote]:
+        return self.metadata.get(TASK_MEMORY_KEY, [])
 
     def add_message(self, role: str, content: str, **kwargs: Any) -> None:
         """Add a message to the session."""
@@ -61,6 +66,8 @@ class Session:
                     entry[k] = m[k]
             out.append(entry)
         summary = self.metadata.get("context_summary")
+        if self.task_memory:
+            out.insert(0, {"role": "user", "content": render_task_memory(self.task_memory)})
         if summary:
             out.insert(0, {"role": "user", "content": "[Earlier interaction summary]\n" + summary})
         return out
@@ -70,6 +77,7 @@ class Session:
         self.messages = []
         self.last_consolidated = 0
         self.metadata.pop("context_summary", None)
+        self.metadata.pop(TASK_MEMORY_KEY, None)
         self.updated_at = datetime.now()
 
 
