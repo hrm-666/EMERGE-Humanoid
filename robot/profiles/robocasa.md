@@ -6,19 +6,15 @@ This embodiment uses RoboCasa's PandaOmron mobile manipulator. The driver suppor
 `vla_execute`, `move_to_pose`, `move_linear`, `set_gripper`, and `move_base`.
 Use `object_location` and `task_verification` to inform planning and check outcomes.
 
-**Remember to keep the plan up to date.**
+**Update and review the plan as execution moves through its phases.**
 
-Update and review the plan as execution progresses through its phases.
+## After Each Action
 
-## Success Check
-
-After every `execute_robot_action`, re-read `ROBOT_STATE.md`.
-If the fresh `robots.robocasa.success` value is `true`, stop immediately.
-Otherwise reassess the current subgoal, using `task_verification` when needed.
-Action completion does not establish task success.
-
-If `robots.robocasa.done` is `true` or `robots.robocasa.ready` is `false`,
-stop sending robot actions.
+After each `execute_robot_action`, check the action result and latest robot state.
+Use the current observation to decide whether to advance to the next phase.
+If an uncertain result would change the next move, call `task_verification`.
+If the current view cannot resolve it, change how you observe first.
+A tool return only indicates that the call has ended.
 
 ## Task Routes
 
@@ -37,23 +33,31 @@ and current scene:
 - Microwaves and toaster ovens: distinguish doors, interior placement regions,
   start buttons, and timer knobs.
 - Dishwashers: distinguish doors, sliding racks, and dish-placement regions.
-- Stoves: distinguish the target burner and its controlling knob.
-- Sinks: distinguish the basin, water outlet, and faucet controls.
-- Coffee machines: distinguish the cup-placement region and start button.
+- Stoves: find the knob for the target burner. A knob typically has a hub and
+  a grip that can turn. Distinguish it from an oven-handle mount.
+- Sinks: distinguish the basin, outlet, and control. A lever can be short and
+  thin. Follow the faucet body to locate it.
+- Coffee machines: distinguish the start button and cup-placement area. When
+  the task calls for positioning a cup under the dispenser, identify the drip tray
+  below the outlet and distinguish it from the counter in front.
 - Other appliances: distinguish the blender lid and jar opening, stand-mixer
   head, electric-kettle switch, and toaster slots and lever as required.
 - Counters, dining tables, and containers: identify the final supporting surface
   or the interior of a basket, tray, bowl, cup, pot, or other container.
 
-Before carrying an object beside, above, or through these structures,
-call `object_location` to measure the relevant objects and structures'
-`position_m` and `size_m`. Plan around their full spatial extent,
-leaving clearance for the gripper and held object. A structure's overall bounding
-box does not establish its usable interior space.
+When a carrying route requires geometric measurements, use `object_location`
+to get the relevant `position_m` and `size_m`. RGB-D bounding boxes cover visible
+surfaces. Allow clearance for the gripper, held object, and occluded areas.
+Check the usable interior space separately.
 
-Let VLA handle visual approach, handle contact, opening or closing doors,
-pulling drawers or racks, pressing buttons, and turning knobs as coherent
-phases. Use attach for measured motion through clear space.
+Use the original task instruction to let VLA approach, make contact, and operate
+the fixture in a coherent phase. Continue while the hand closes in on the right
+contact point, contact remains productive, or the intended part changes as expected.
+Judge progress by movement of the part or its effect, such as a drawer front moving
+outward. If repeated attempts show no progress, change the view, stance, or
+approach. An oblique view can help distinguish controls. After changing stance or
+wrist pose, check an unclear contact point before approaching again. Use attach for
+measured motion through clear space.
 
 When a relation such as "initially inside the drawer or cabinet" only identifies
 an object that is already visible and accessible, locate it directly. Operate
@@ -65,13 +69,13 @@ For ordinary pick-and-place tasks, use:
 
 `locate object -> attach approach -> VLA grasp -> locate destination -> attach lift and transport -> VLA placement`
 
-Maintain the same target instance. When transporting bowls, baskets, trays,
-pots, or other containers holding food or objects, preserve the required
-orientation and contents. Leave final alignment, contact, and release to VLA.
-
-Call `task_verification` when target identity, grasp state, access, or a phase's
-outcome is unclear. When the outcome is clear, continue to the next phase without
-inserting a verification call at every transition.
+Maintain the same target instance. Preserve the required orientation and contents
+when carrying a container. Before entering a confined space, check the support
+surface and clearance for the gripper to enter and withdraw. If the route is
+blocked, choose a clear approach. If contact or a stance change makes the previous
+localization unreliable, localize again. Use VLA for final alignment and placement.
+Release once the object is in the required region and can stay there securely,
+then withdraw along a clear path.
 
 ### Continuous-Contact and Composite Tasks
 
@@ -85,52 +89,6 @@ starting the coffee machine, and load dishes before closing the dishwasher.
 Preserve required object counts, categories, relative positions, container
 contents, and final door or switch states. After a failure, recover the
 unfinished phases from the current state.
-
-### CloseBlenderLid (task: "Close the lid blender by securely placing the lid on top.")
-
-- Use a measured attach approach and VLA to grasp and seat the lid. Once it is
-  centered and level on the rim, open in place with `set_gripper`.
-- Adjust the release pose first if a fingertip is visibly caught. If the lid is
-  seated and the fingertips are clear or obscured, try one 1 cm `move_linear`
-  along a clear direction with the gripper open, the current wrist orientation,
-  and `position_tolerance_m: 0.002`.
-- Save a side view before the probe and compare the same view afterward. Nudge
-  or retreat only if the fingertips are visibly clear and the lid stayed put.
-  Verify again if unclear. If the lid is off-center on the rim, use `move_linear`
-  to nudge it horizontally inward from the overhanging side by 5–10 mm
-  (`position_tolerance_m: 0.002`). Recheck and continue only if it improves.
-  Once flush, keep the gripper open, retreat diagonally up and toward the robot
-  along a clear path, and check success once >0.15 m from the lid.
-
-### CoffeeSetupMug (task: "Pick the mug from the counter and place it under the coffee machine dispenser.")
-
-- Expose the machine; localize the mug and perforated drip tray (not the dispenser
-  face or front counter); re-localize after base motion or machine contact.
-- Keep the mug upright and gripper closed; prefer one continuous VLA phase without
-  small base/arm moves; if stalled, route around an exposed machine end in short segments.
-- Place centered on the tray, release when supported, then withdraw the open gripper
-  horizontally by >0.25 m before lifting.
-
-### TurnOffStove
-
-- Identify the instructed burner's knob (hub + radial grip), not the oven-handle
-  mounts; clear the arm ~0.20 m away and 0.15 m up for a close oblique view.
-- Let VLA approach, engage, and rotate as one continuous phase; if a chunk ends with
-  the panel visible, continue the same native instruction without manual moves.
-- After each chunk, confirm the knob row is in view; if the stove leaves the frame,
-  restore the view/stance first. Wrist rotation or gripper closure does not prove
-  the burner is off.
-
-### TurnOnSinkFaucet (task: "Turn on the sink faucet.")
-
-- Target the short thin lever, not the arched spout or outlet; localize its raised
-  surface; re-localize after any base or wrist change.
-- Approach via a nearby hover in <0.30 m segments; straighten a tilted wrist, descend
-  from ~0.08 m above to ~0.02 m below the lever's upper surface, close, lift; use short
-  geometric steps or a bounded VLA chunk, not one long VLA.
-- Check official success and visible water; a grasp, moved spout, or timeout is not
-  success. If unchanged and water is off, retract, re-localize, retry; adjust the base
-  if reach/visibility is poor, or restage the wrist and try a bounded full-body VLA.
 
 ## Target Identity
 
@@ -323,13 +281,14 @@ The arm follows the moving base, torso motion is not requested, and the last
 gripper intent is preserved; `gripper_command` can explicitly select `open` or `close`.
 
 `base_pose_reached` means the base target was reached and braking steps were
-applied within the budget. `stalled` means the path is blocked: do not repeat
-the same request; choose a different direction or leave the adjustment to VLA.
+applied within the budget. `stalled` means the base made insufficient progress
+for a period. Choose a different direction or leave the adjustment to VLA.
 `not_converged` means the budget ran out before arrival. Neither establishes
 arrival. The final two steps of a request are braking, so use at least three
 steps for any motion.
 A zero-distance, zero-angle request completes without advancing physics.
 Read actual `base_delta_m`, `base_yaw_rad` and pose errors in `last_execution`.
 All movement and braking steps share the episode budget. After moving, inspect
-fresh images and robot state, and re-localize motion targets as needed. The next
-VLA call rebuilds its history while keeping the original task instruction.
+fresh images and robot state, and re-localize targets as needed. If base motion
+advanced the simulation, the next RLDX call rebuilds its policy history and
+keeps the original task instruction.
