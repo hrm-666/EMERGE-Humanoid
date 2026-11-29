@@ -1,8 +1,0 @@
-# RoboCasa transferable lessons
-
-- **Ground the live task.** Identify each object and destination from the current instruction, source relation, and fresh views. Recheck identity or geometry after a drop or when the scene changes.
-- **Keep useful contact going.** Continue a coherent visual-policy phase while the hand approaches the right part, contact holds, or the target state visibly changes. If repeated segments leave it unchanged, change one factor such as view, stance, or approach and test it with a bounded attempt.
-- **Check the effect on the intended target.** Identify which control affects the destination and observe the physical effect there. If water is already flowing beside an item, align the item or stream. If a different burner is active, locate the control for the occupied burner.
-- **Check retention and support.** When uncertain, use a short lift to see whether the object follows. For a small landing area, center the object's footprint over usable support with clearance, lower near the surface, release, and withdraw without dragging it.
-- **Preserve progress and plan closure.** Track each item-to-destination relation and the required final fixture state. Check door, rack, or rim clearance before loading or closing. When task order and access permit, finish a fixture motion that could disturb a precision placement first.
-- **Verify when it changes the next move.** Use an available view to answer one concrete uncertainty, such as grip, clearance, or actual support. If the evidence is clear, advance the plan. If the key feature is hidden, get a view that exposes it.

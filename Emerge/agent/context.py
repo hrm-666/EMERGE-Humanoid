@@ -38,12 +38,17 @@ class ContextBuilder:
         """Build the system prompt from identity, bootstrap files, memory, and skills."""
         parts = [self._get_identity()]
 
-        if self.experience_memory:
+        lessons = self.experience_memory
+        if lessons is None:
+            path = self.workspace / "LESSONS.md"
+            if path.is_file():
+                lessons = path.read_text(encoding="utf-8").strip()
+        if lessons:
             parts.append(
                 "# Cross-task experience\n\n"
                 "These are curated lessons from earlier tasks. Apply them where relevant after "
                 "checking current observations. Historical layouts, coordinates and outcomes "
-                "describe earlier episodes.\n\n" + self.experience_memory
+                "describe earlier episodes.\n\n" + lessons
             )
 
         bootstrap = self._load_bootstrap_files()

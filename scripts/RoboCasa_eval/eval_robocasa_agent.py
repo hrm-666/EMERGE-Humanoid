@@ -109,8 +109,8 @@ def prepare_episode(args: argparse.Namespace, directory: Path) -> Path:
     evaluation["video_path"] = str(directory / "rollout.mp4") if args.record_video else None
     workspace.mkdir()
     sync_workspace_templates(workspace, silent=True)
-    if memory := getattr(args, "experience_memory_text", None):
-        atomic_text(directory / "experience_memory.md", memory)
+    if (memory := getattr(args, "experience_memory_text", None)) is not None:
+        atomic_text(workspace / "LESSONS.md", memory)
     agents = workspace / "AGENTS.md"
     state_rule = (
         USE_POST_ACTION_STATE_SUMMARY if getattr(args, "action_state_summary", False)
@@ -160,7 +160,6 @@ def start_agent(args: argparse.Namespace, directory: Path, workspace: Path,
         message=message, workspace=str(workspace), config=str(args.agent_config),
         session_id=session_id, restrict_to_workspace=True, stream=False,
         object_location_backend=getattr(args, "location_backend", None),
-        experience_memory=getattr(args, "experience_memory_text", None),
         timeout_s=max(.001, deadline-time.monotonic()),
         max_iterations=args.max_agent_iterations,
     )
@@ -224,6 +223,7 @@ class EpisodeSupervisor:
         outcome, reason = "infrastructure_error", "preparation_error"
         feedback_rounds = 0
         instruction = ""
+        experience_memory_sha256 = None
         errors: list[dict[str, Any]] = []
         phase = "preparation"
         previous_handlers = {}
@@ -231,6 +231,9 @@ class EpisodeSupervisor:
             previous_handlers[sig] = signal.signal(sig, lambda number, _frame: setattr(self, "signal_number", number))
         try:
             workspace = prepare_episode(args, directory)
+            lessons = workspace / "LESSONS.md"
+            if lessons.is_file() and (memory := lessons.read_text(encoding="utf-8").strip()):
+                experience_memory_sha256 = sha256(memory.encode("utf-8")).hexdigest()
             with (directory / "controller.log").open("w", encoding="utf-8") as controller_log, (directory / "agent.log").open("w", encoding="utf-8") as agent_log:
                 try:
                     phase = "environment_initialization"
@@ -345,8 +348,8 @@ class EpisodeSupervisor:
             "attempt_dir": str(directory),
             **action_metrics(workspace / "ACTION.md"),
         }
-        if memory := getattr(args, "experience_memory_text", None):
-            result["experience_memory_sha256"] = sha256(memory.encode("utf-8")).hexdigest()
+        if experience_memory_sha256 is not None:
+            result["experience_memory_sha256"] = experience_memory_sha256
         atomic_json(directory / "result.json", result)
         return result
 
@@ -381,7 +384,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--driver-config", type=Path, default=REPO_ROOT / "dev/robocasa_driver.json")
     parser.add_argument("--agent-config", type=Path, default=REPO_ROOT / ".emerge/config.json")
     parser.add_argument("--experience-memory", type=Path,
-                        help="UTF-8 Markdown file of curated cross-task lessons, snapshotted per episode")
+                        help="Override the bundled LESSONS.md with a UTF-8 Markdown file")
     parser.add_argument("--location-backend", choices=("auto", "rgbd", "vggt"),
                         help="Override only the object_location backend")
     parser.add_argument("--controller-python", "--watchdog-python", default=os.environ.get("ROBOCASA_PYTHON", sys.executable))
@@ -417,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"Cannot read --experience-memory: {exc}")
         if len(memory) > EXPERIENCE_MEMORY_MAX_CHARS:
             parser.error(f"--experience-memory must be at most {EXPERIENCE_MEMORY_MAX_CHARS} characters")
-        args.experience_memory_text = memory.strip() or None
+        args.experience_memory_text = memory.strip()
     # Validate the existing API config without copying or changing it.
     from Emerge.config.loader import load_config
     try:
